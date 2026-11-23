@@ -8,8 +8,8 @@
         "apiKey": "sk-dd280c071621651a-xby4wm-1e189a5b"
       },
       "models": {
-        "tong/gpt-6.1-sol": {
-          "name": "tong/gpt-6.1-sol",
+        "cx/gpt-5.6-sol": {
+          "name": "cx/gpt-5.6-sol",
           "modalities": {
             "input": [
               "text",
@@ -23,12 +23,12 @@
       }
     }
   },
-  "model": "9router/tong/gpt-6.1-sol",
+  "model": "9router/cx/gpt-5.6-sol",
   "agent": {
     "explorer": {
       "description": "Fast explorer subagent for codebase exploration",
       "mode": "subagent",
-      "model": "9router/ghrocx/ghrocx/deepseek-v4-pro"
+      "model": "9router/cx/gpt-5.6-sol"
     }
   }
 }

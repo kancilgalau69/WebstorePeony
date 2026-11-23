@@ -417,7 +417,8 @@ export default function CheckoutPage() {
                   {balanceEnabled && payMethod === 'balance' && walletBalance !== null && walletBalance < finalTotal && (
                     <div className="mt-3 bg-[#FFE4E6] border border-[#C81E3A]/20 text-[#C81E3A] rounded-2xl p-3 text-xs font-bold flex items-center justify-between gap-2">
                       <span>Saldo tidak cukup ({formatPrice(walletBalance)}).</span>
-                      <Link href="/deposit" className="underline shrink-0">Top up dulu</Link>
+                      {/* <Link href="/deposit" className="underline shrink-0">Top up dulu</Link> */}
+                      <p>Top Up Melalui Admin</p>
                     </div>
                   )}
                   {balanceEnabled && payMethod === 'balance' && (
