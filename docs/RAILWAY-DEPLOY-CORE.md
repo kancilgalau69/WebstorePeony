@@ -92,6 +92,12 @@ QIOSPAY_API_KEY=xxx
 QIOSPAY_SECRET_KEY=<buat-sendiri>
 QIOSPAY_QRIS_STRING=00020101...   # raw QRIS statis utuh dari Qiospay
 QIOSPAY_MAX_ADMIN_FEE=300
+BAYAR_GG_API_KEY=YOUR_API_KEY_HERE
+BAYAR_GG_BASE_URL=https://www.bayar.gg/api
+BAYAR_GG_PAYMENT_METHOD=qris
+BAYAR_GG_PAYMENT_URL=https://www.bayar.gg/pay
+BAYAR_GG_WEBHOOK_SECRET=<string-acak-kuat>
+BAYAR_GG_USE_QRIS_CONVERTER=false
 WEBHOOK_WEB_RESELLER_URL=https://<domain-web-reseller>/api/webhook
 PAYMENT_TTL_MS=900000
 PRODUCT_TTL_MS=300000
@@ -151,17 +157,25 @@ QIOSPAY_API_KEY=xxx
 QIOSPAY_SECRET_KEY=<buat-sendiri>
 QIOSPAY_QRIS_STRING=00020101...   # raw QRIS dari dashboard Qiospay (utuh!)
 QIOSPAY_MAX_ADMIN_FEE=300
+BAYAR_GG_API_KEY=YOUR_API_KEY_HERE
+BAYAR_GG_BASE_URL=https://www.bayar.gg/api
+BAYAR_GG_PAYMENT_METHOD=qris
+BAYAR_GG_PAYMENT_URL=https://www.bayar.gg/pay
+BAYAR_GG_WEBHOOK_SECRET=<string-acak-kuat>
+BAYAR_GG_APP_URL=https://<domain-user-railway>
+BAYAR_GG_USE_QRIS_CONVERTER=false
 ```
 
 **Catatan penting**
 - `NEXT_PUBLIC_*` (Supabase URL, anon key, Midtrans client key, hCaptcha site key) **wajib ada saat build**.
 - `RESEND_FROM_EMAIL` harus domain yang **sudah diverifikasi** di Resend, kalau tidak email item digital gagal terkirim.
 - `WEBHOOK_SECRET` dipakai untuk autentikasi event internal Qiospay → `/api/webhook`. Wajib di-set kalau pakai Qiospay.
-- **Gateway pembayaran** dipilih lewat tabel `settings` key `active_payment_gateway` (`midtrans` / `tokopay` / `qiospay`) — diatur dari Admin Dashboard, bukan env.
+- **Gateway pembayaran** dipilih lewat tabel `settings` key `active_payment_gateway` (`midtrans` / `tokopay` / `qiospay` / `bayargg`) — diatur dari Admin Dashboard, bukan env.
 - Callback pembayaran (produksi):
   - Midtrans: Notification URL diarahkan ke bot (`/webhook/midtrans`), lalu bot forward ke `WEBHOOK_WEB_URL`. Untuk order web murni, web user juga punya auto-trigger via polling.
   - Tokopay: set Callback URL di dashboard Tokopay ke `https://<domain-user>/api/webhook`.
   - Qiospay: set Callback URL di dashboard Qiospay ke `https://<domain-user>/api/callback/accept/<QIOSPAY_SECRET_KEY>`.
+  - Bayar.gg: callback dikirim per invoice oleh aplikasi ke `/api/callback/bayargg/<BAYAR_GG_WEBHOOK_SECRET>` (web) atau `/webhook/bayargg/<BAYAR_GG_WEBHOOK_SECRET>` (bot).
 
 ---
 

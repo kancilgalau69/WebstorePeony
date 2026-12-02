@@ -48,6 +48,7 @@ import {
   handleLowStockWebhook,
   handleStatusEndpoint,
 } from './src/bot/handlers/webhook.js';
+import { handleBayarGgWebhook } from './src/bot/handlers/bayargg-webhook.js';
 import { upsertUser } from './src/database/users.js';
 
 console.log('\n' + '═'.repeat(50));
@@ -238,6 +239,10 @@ app.post('/webhook/midtrans', (req, res) => {
   handleMidtransWebhook(req, res, bot.telegram);
 });
 
+app.post('/webhook/bayargg/:secret', (req, res) => {
+  handleBayarGgWebhook(req, res, bot.telegram);
+});
+
 // Product refresh webhook
 app.get('/webhook/refresh', (req, res) => {
   handleRefreshWebhook(req, res);
@@ -301,9 +306,9 @@ async function launch() {
 
     try {
       const restored = await restorePendingQiospayOrders(bot.telegram);
-      logger.info(`✅ Restored pending Qiospay orders: ${restored}`);
+      logger.info(`✅ Restored pending Qiospay/Bayar.gg orders: ${restored}`);
     } catch (restoreError) {
-      logger.warn('Could not restore pending Qiospay orders', { error: restoreError?.message });
+      logger.warn('Could not restore pending Qiospay/Bayar.gg orders', { error: restoreError?.message });
     }
     
     // Start scheduler

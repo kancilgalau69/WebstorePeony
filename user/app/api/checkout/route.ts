@@ -889,6 +889,110 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    if (activeGateway === 'bayargg') {
+      const appUrl = String(process.env.BAYAR_GG_APP_URL || process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '')
+      const webhookSecret = String(process.env.BAYAR_GG_WEBHOOK_SECRET || '').trim()
+      if (!process.env.BAYAR_GG_API_KEY || !appUrl || !webhookSecret) {
+        return NextResponse.json({ error: 'Server belum dikonfigurasi (Bayar.gg)' }, { status: 500 })
+      }
+
+      const reservationResults: Array<{ success: boolean }> = []
+      for (const item of serverItems) {
+        try {
+          const { data: result, error } = await supabase.rpc('reserve_items_for_order', {
+            p_order_id: orderId,
+            p_product_code: item.product.kode,
+            p_quantity: item.quantity,
+          })
+          if (error) throw error
+          if (!result?.ok) throw new Error(result?.msg || 'reserve_failed')
+          reservationResults.push({ success: true })
+        } catch (error: any) {
+          logError('CHECKOUT', 'Bayar.gg reserve failed', { orderId, code: item.product.kode, error: error?.message })
+          reservationResults.push({ success: false })
+        }
+      }
+      if (reservationResults.some((item) => !item.success)) {
+        await releaseReservedItemsForOrder(orderId)
+        return NextResponse.json({ error: 'Stok produk tidak tersedia. Silakan hubungi admin.' }, { status: 400 })
+      }
+
+      let payment: any
+      try {
+        const { createBayarGgPayment } = await import('@/lib/payments/bayargg')
+        payment = await createBayarGgPayment({
+          amount: Math.round(totalAmount),
+          description: `Order ${orderId} - ${serverItems.map((item) => item.product.nama).join(', ').slice(0, 150)}`,
+          customerName: normalizedCustomerName,
+          customerEmail: normalizedCustomerEmail,
+          customerPhone: normalizedCustomerPhone,
+          callbackUrl: `${appUrl}/api/callback/bayargg/${encodeURIComponent(webhookSecret)}`,
+          redirectUrl: `${appUrl}/order-pending?orderId=${encodeURIComponent(orderId)}`,
+        })
+      } catch (error: any) {
+        await releaseReservedItemsForOrder(orderId)
+        logError('CHECKOUT', 'Bayar.gg create payment failed', { orderId, error: error?.message })
+        return NextResponse.json({ error: `Gagal membuat pembayaran Bayar.gg: ${error?.message || 'unknown error'}` }, { status: 502 })
+      }
+
+      const dbOrderItems = serverItems.map((item) => ({
+        product_id: item.product.id,
+        product_code: item.product.kode,
+        product_name: item.product.nama,
+        quantity: item.quantity,
+        price: item.product.price,
+      }))
+      const rawExpiresAt = String(payment.expiresAt || '').trim()
+      const normalizedExpiresAt = rawExpiresAt && /(Z|[+-]\d{2}:?\d{2})$/i.test(rawExpiresAt)
+        ? rawExpiresAt
+        : rawExpiresAt ? `${rawExpiresAt.replace(' ', 'T')}+07:00` : ''
+      const expiresAt = normalizedExpiresAt
+        ? new Date(normalizedExpiresAt)
+        : new Date(Date.now() + 15 * 60 * 1000)
+      const safeExpiresAt = Number.isNaN(expiresAt.getTime()) ? new Date(Date.now() + 15 * 60 * 1000) : expiresAt
+
+      const { error: insertError } = await supabase.from('orders').insert({
+        order_id: orderId,
+        transaction_id: payment.invoiceId,
+        user_web_id: sessionUser.userId,
+        customer_name: normalizedCustomerName,
+        customer_email: normalizedCustomerEmail,
+        customer_phone: normalizedCustomerPhone,
+        status: 'pending',
+        total_amount: Math.round(payment.finalAmount),
+        payment_method: 'qris',
+        payment_provider: 'bayargg',
+        payment_url: payment.paymentUrl || null,
+        items: dbOrderItems,
+        promo_code: rawPromoCodeForPreCharge || null,
+        promo_discount: preChargePromoDiscount,
+        user_ref: `web:${sessionUser.userId}`,
+        expired_at: safeExpiresAt.toISOString(),
+      })
+      if (insertError) {
+        await releaseReservedItemsForOrder(orderId)
+        logError('CHECKOUT', 'Bayar.gg order insert failed', { orderId, error: insertError.message })
+        return NextResponse.json({ error: 'Gagal menyimpan pesanan Bayar.gg.' }, { status: 500 })
+      }
+
+      await sendNewOrderAdminNotification({
+        source: 'website', orderId, customerName: normalizedCustomerName,
+        customerEmail: normalizedCustomerEmail, customerPhone: normalizedCustomerPhone,
+        totalAmount: payment.finalAmount, items: dbOrderItems,
+      })
+
+      return NextResponse.json({
+        success: true,
+        orderId,
+        transactionId: payment.invoiceId,
+        qrString: payment.qrisString || '',
+        checkoutUrl: payment.paymentUrl || '',
+        amount: payment.finalAmount,
+        subtotal: Math.round(totalAmount),
+        adminFee: Math.max(0, Math.round(payment.finalAmount) - Math.round(totalAmount)),
+      })
+    }
+
     if (activeGateway === 'tokopay') {
       const merchantId = process.env.TOKOPAY_MERCHANT_ID
       const secretKey = process.env.TOKOPAY_SECRET_KEY

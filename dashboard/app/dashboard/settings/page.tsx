@@ -277,6 +277,7 @@ export default function SettingsPage() {
                 <option value="midtrans">Midtrans</option>
                 <option value="tokopay">Tokopay</option>
                 <option value="qiospay">Qiospay</option>
+                <option value="bayargg">Bayar.gg</option>
               </select>
             </div>
 

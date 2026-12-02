@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     // Fetch order from DB to know the provider + verify ownership
     const { data: orderInfo } = await supabase
       .from('orders')
-      .select('payment_provider, status, total_amount, user_web_id, created_at, expired_at')
+      .select('payment_provider, status, total_amount, user_web_id, created_at, expired_at, transaction_id')
       .eq('order_id', order_id)
       .single()
 
@@ -56,6 +56,46 @@ export async function POST(request: NextRequest) {
     }
 
     const provider = orderInfo?.payment_provider || 'midtrans'
+
+    if (provider === 'bayargg') {
+      if (orderInfo.status === 'completed') {
+        return NextResponse.json({ success: true, status: 'settlement', transaction_id: orderInfo.transaction_id, order_id, statusMessage: getStatusMessage('settlement') })
+      }
+      if (['cancelled', 'failed', 'expired'].includes(String(orderInfo.status || '').toLowerCase())) {
+        return NextResponse.json({ success: true, status: 'cancel', transaction_id: orderInfo.transaction_id, order_id, statusMessage: getStatusMessage('cancel') })
+      }
+
+      try {
+        const { checkBayarGgPayment, mapBayarGgStatus } = await import('@/lib/payments/bayargg')
+        const verified = await checkBayarGgPayment(String(orderInfo.transaction_id || transaction_id || ''))
+        const mappedStatus = mapBayarGgStatus(verified.status)
+        const expectedAmount = Math.round(Number(orderInfo.total_amount || 0))
+        if (mappedStatus === 'settlement') {
+          if (Math.round(verified.finalAmount) !== expectedAmount) {
+            logWarn('Payment Status', 'Bayar.gg amount mismatch', { orderId: order_id, expectedAmount, paidAmount: verified.finalAmount })
+            return NextResponse.json({ success: true, status: 'pending', order_id, statusMessage: 'Nominal pembayaran tidak sesuai.' })
+          }
+          const result = await settleQiospayOrder(order_id, expectedAmount)
+          return NextResponse.json({
+            success: true,
+            status: result.completed ? 'settlement' : 'pending',
+            transaction_id: verified.invoiceId,
+            order_id,
+            statusMessage: getStatusMessage(result.completed ? 'settlement' : 'pending'),
+          })
+        }
+        return NextResponse.json({
+          success: true,
+          status: mappedStatus,
+          transaction_id: verified.invoiceId,
+          order_id,
+          statusMessage: getStatusMessage(mappedStatus),
+        })
+      } catch (error: any) {
+        logWarn('Payment Status', 'Bayar.gg status poll failed (non-fatal)', { orderId: order_id, error: error?.message })
+        return NextResponse.json({ success: true, status: 'pending', transaction_id: orderInfo.transaction_id, order_id, statusMessage: getStatusMessage('pending') })
+      }
+    }
 
     if (provider === 'qiospay') {
       // Short-circuit from DB if callback already resolved the order.

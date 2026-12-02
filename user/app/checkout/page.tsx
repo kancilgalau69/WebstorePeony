@@ -236,6 +236,12 @@ export default function CheckoutPage() {
         return
       }
 
+      if (data.checkoutUrl) {
+        clearCart()
+        window.location.href = String(data.checkoutUrl)
+        return
+      }
+
       const snap = (window as any).snap
       if (snap && data.snapToken) {
         snap.pay(data.snapToken, {

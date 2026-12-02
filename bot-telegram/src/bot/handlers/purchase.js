@@ -18,6 +18,7 @@ import { createOrder, createOrderItems, updateOrderStatus, markItemsAsSent } fro
 import { createMidtransQRISCharge, midtransStatus } from '../../payments/midtrans.js';
 import { createTokopayCharge, tokopayStatus } from '../../payments/tokopay.js';
 import { createQiospayCharge, qiospayStatus } from '../../payments/qiospay.js';
+import { createBayarGgCharge, bayarGgStatus } from '../../payments/bayargg.js';
 import { supabase } from '../../database/supabase.js';
 
 function getBotPrice(product) {
@@ -211,7 +212,26 @@ export async function handlePurchase(ctx, productCode, quantity = 1) {
     let chargeResult;
     let paymentProvider = activeGateway;
     
-    if (activeGateway === 'qiospay') {
+    if (activeGateway === 'bayargg') {
+      paymentProvider = 'bayargg';
+      try {
+        const publicBaseUrl = String(BOT_CONFIG.PUBLIC_BASE_URL || '').replace(/\/$/, '');
+        const webhookSecret = String(process.env.BAYAR_GG_WEBHOOK_SECRET || '').trim();
+        if (!publicBaseUrl || !webhookSecret) throw new Error('PUBLIC_BASE_URL/BAYAR_GG_WEBHOOK_SECRET belum dikonfigurasi');
+        chargeResult = await createBayarGgCharge({
+          order_id: orderId,
+          gross_amount: totalAmount,
+          customer_name: ctx.from.first_name || 'Telegram Customer',
+          customer_phone: '',
+          callback_url: `${publicBaseUrl}/webhook/bayargg/${encodeURIComponent(webhookSecret)}`,
+          redirect_url: ctx.botInfo?.username ? `https://t.me/${ctx.botInfo.username}` : '',
+          ttl_ms: BOT_CONFIG.PAYMENT_TTL_MS,
+        });
+      } catch (err) {
+        console.error('[BAYARGG ERROR]', err);
+        chargeResult = null;
+      }
+    } else if (activeGateway === 'qiospay') {
       paymentProvider = 'qiospay';
       try {
         chargeResult = await createQiospayCharge({
@@ -253,7 +273,7 @@ export async function handlePurchase(ctx, productCode, quantity = 1) {
       }
     }
     
-    if (!chargeResult || (!chargeResult.qr_string && !chargeResult.qr_url)) {
+    if (!chargeResult || (!chargeResult.qr_string && !chargeResult.qr_url && !chargeResult.payment_url)) {
       // Release stock if payment creation fails
       await releaseStock({ order_id: orderId, reason: 'payment_creation_failed' });
       await ctx.telegram.deleteMessage(ctx.chat.id, processingMsg.message_id);
@@ -377,6 +397,7 @@ ${chargeResult.payment_url ? `\n🔗 Link Payment: ${chargeResult.payment_url}` 
       adminFee: qiospayFee,
       status: 'pending',
       paymentProvider: paymentProvider,
+      transactionId: chargeResult.transaction_id || null,
       qrMessageId: qrMessage.message_id,
       processingMessageId: processingMsg.message_id,
       createdAt: Date.now(),
@@ -513,6 +534,7 @@ export async function recoverActiveOrder(orderId) {
     adminFee: Math.max(0, Number(row.total_amount || 0) - unitPrice * quantity),
     status: row.status || 'pending',
     paymentProvider: row.payment_provider || 'midtrans',
+    transactionId: row.transaction_id || null,
     createdAt: new Date(row.created_at).getTime(),
     expiresAt: row.expired_at ? new Date(row.expired_at).getTime() : new Date(row.created_at).getTime() + BOT_CONFIG.PAYMENT_TTL_MS,
   };
@@ -523,6 +545,10 @@ export async function recoverActiveOrder(orderId) {
 export async function getProviderPaymentStatus(orderId) {
   const order = ACTIVE_ORDERS.get(orderId) || await recoverActiveOrder(orderId);
   if (!order) throw new Error('Order not found');
+  if (order.paymentProvider === 'bayargg') {
+    if (!order.transactionId) throw new Error('Invoice Bayar.gg tidak ditemukan');
+    return bayarGgStatus(order.transactionId);
+  }
   if (order.paymentProvider === 'qiospay') return qiospayStatus(orderId, order);
   if (order.paymentProvider === 'tokopay') return tokopayStatus(orderId);
   return midtransStatus(orderId);
@@ -533,7 +559,7 @@ export async function restorePendingQiospayOrders(telegram) {
   const { data, error } = await supabase
     .from('orders')
     .select('order_id')
-    .eq('payment_provider', 'qiospay')
+    .in('payment_provider', ['qiospay', 'bayargg'])
     .eq('status', 'pending')
     .not('user_id', 'is', null)
     .gt('expired_at', nowIso)

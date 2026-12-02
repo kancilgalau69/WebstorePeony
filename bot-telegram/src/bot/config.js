@@ -37,6 +37,11 @@ export const BOT_CONFIG = {
   QIOSPAY_API_KEY: process.env.QIOSPAY_API_KEY || '',
   QIOSPAY_QRIS_STRING: process.env.QIOSPAY_QRIS_STRING || '',
   QIOSPAY_MAX_ADMIN_FEE: num(process.env.QIOSPAY_MAX_ADMIN_FEE, 300),
+  BAYAR_GG_API_KEY: process.env.BAYAR_GG_API_KEY || '',
+  BAYAR_GG_BASE_URL: process.env.BAYAR_GG_BASE_URL || 'https://www.bayar.gg/api',
+  BAYAR_GG_PAYMENT_METHOD: process.env.BAYAR_GG_PAYMENT_METHOD || 'qris',
+  BAYAR_GG_PAYMENT_URL: process.env.BAYAR_GG_PAYMENT_URL || 'https://www.bayar.gg/pay',
+  BAYAR_GG_WEBHOOK_SECRET: process.env.BAYAR_GG_WEBHOOK_SECRET || '',
   PAYMENT_TTL_MS: num(process.env.PAYMENT_TTL_MS, 15 * 60 * 1000), // 15 minutes
   
   // Server
@@ -88,8 +93,9 @@ export function validateConfig() {
   const hasMidtrans = Boolean(BOT_CONFIG.MIDTRANS_SERVER_KEY);
   const hasQiospay = Boolean(BOT_CONFIG.QIOSPAY_MERCHANT_CODE && BOT_CONFIG.QIOSPAY_API_KEY && BOT_CONFIG.QIOSPAY_QRIS_STRING);
   const hasTokopay = Boolean(process.env.TOKOPAY_MERCHANT_ID && process.env.TOKOPAY_SECRET_KEY);
-  if (!hasMidtrans && !hasQiospay && !hasTokopay) {
-    errors.push('At least one payment provider (Midtrans, Tokopay, or Qiospay) must be configured');
+  const hasBayarGg = Boolean(BOT_CONFIG.BAYAR_GG_API_KEY);
+  if (!hasMidtrans && !hasQiospay && !hasTokopay && !hasBayarGg) {
+    errors.push('At least one payment provider (Midtrans, Tokopay, Qiospay, or Bayar.gg) must be configured');
   }
   
   if (errors.length > 0) {
